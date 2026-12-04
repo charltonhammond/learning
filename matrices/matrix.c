@@ -7,8 +7,8 @@
 
 /* matrix structure*/
 typedef struct {
-    int n_col;
-    int n_row;
+    size_t n_col;
+    size_t n_row;
     float *data;
 } matrix_t;
 
@@ -81,16 +81,16 @@ matrix_t* scalar_multiply(float s, matrix_t *A) {
 static inline void mult_matrix_kernel(
     const matrix_t * restrict A, 
     const matrix_t * restrict B,
-    matrix_t * C, const int tk,
-    const int tn, const int tm, const int kc) { 
+    matrix_t * C, const size_t tk,
+    const size_t tn, const size_t tm, const size_t kc) { 
     __m256 B0;
     __m256 B1;
     __m256 V;
 
     /* Defining some direct references */
-    const int lda = A->n_col;
-    const int ldb = B->n_col;
-    const int ldc = C->n_col;
+    const size_t lda = A->n_col;
+    const size_t ldb = B->n_col;
+    const size_t ldc = C->n_col;
     const float *a0 = &MATRIX_ELEMET(A, tm, tk);
     const float *b  = &MATRIX_ELEMET(B, tk, tn);
     const float *a1 = a0 + lda;
@@ -122,11 +122,8 @@ static inline void mult_matrix_kernel(
     __m256 C41 = _mm256_setzero_ps();
     __m256 C51 = _mm256_setzero_ps();
 
-    for(int k = 0; k < kc; k++, b += ldb) {
-        /* Prefetch data to speed things up */
-        // need to do
-
-        /* Load the k'th row of B */        
+    for(size_t k = 0; k < kc; k++, b += ldb) {
+          /* Load the k'th row of B */        
         B0 = _mm256_loadu_ps(b);
         B1 = _mm256_loadu_ps(b + 8);
 
@@ -178,13 +175,37 @@ matrix_t* multiply_matrix(matrix_t *A, matrix_t *B) {
         return NULL;
     }
 
-    matrix_t *sol = construct_matrix(A->n_row, B->n_col);    
+    matrix_t *sol = construct_matrix(A->n_row, B->n_col);
+    const size_t m_tiled = A->n_row - A->n_row%RA;
+    const size_t n_tiled = B->n_col - B->n_col%RB;
 
-    for(int k = 0; k < A->n_col; k += KC) {
-        const int kc = KC > (A->n_col - k) ? (A->n_col - k) : KC;
-        for(int n = 0; n < B->n_col; n += RB) {
-            for(int m = 0; m < A->n_row; m += RA) {
+    #pragma omp parallel for
+    for(size_t k = 0; k < A->n_col; k += KC) {
+        const size_t kc = KC > (A->n_col - k) ? (A->n_col - k) : KC;
+
+        /* Solve the easily tiled section of C*/
+        for(size_t n = 0; n < n_tiled; n += RB) {
+            for(size_t m = 0; m < m_tiled; m += RA) {
                 mult_matrix_kernel(A, B, sol, k, n, m, kc);
+            }
+        }
+
+        /* Defaulting back to nieve for the edges, could make this better. */
+        /* Right edge. */
+        for(size_t n = n_tiled; n < B->n_col; n++) {
+            for(size_t m = 0; m < A->n_row; m++) {
+                for(size_t kk = k; kk < k + kc; kk++) {
+                    MATRIX_ELEMET(sol, m, n) += MATRIX_ELEMET(A, m, kk) * MATRIX_ELEMET(B, kk, n);
+                }
+            }
+        }
+
+        /* Bottom. */
+        for(size_t n = 0; n < n_tiled; n++) {
+            for(size_t m = m_tiled; m < A->n_row; m++) {
+                for(size_t kk = k; kk < k + kc; kk++) {
+                    MATRIX_ELEMET(sol, m, n) += MATRIX_ELEMET(A, m, kk) * MATRIX_ELEMET(B, kk, n);
+                }
             }
         }
     }
@@ -201,9 +222,9 @@ matrix_t* naive_multiply_matrix(matrix_t *A, matrix_t *B) {
     }
 
     matrix_t *sol = construct_matrix(A->n_row, B->n_col);
-    for (int i = 0; i < sol->n_row; i++) {
-        for (int j = 0; j < sol->n_col; j++) {
-            for (int k = 0; k < A->n_col; k++) {
+    for (size_t i = 0; i < sol->n_row; i++) {
+        for (size_t j = 0; j < sol->n_col; j++) {
+            for (size_t k = 0; k < A->n_col; k++) {
                 MATRIX_ELEMET(sol, i, j) += MATRIX_ELEMET(A, i, k) * MATRIX_ELEMET(B, k, j);
             }
         }
@@ -229,25 +250,28 @@ matrix_t* gaussian_elim() {
     return NULL;
 }
 
+// Used for testing.
 int main() {
-    matrix_t *A = construct_matrix(10, 10);
-    matrix_t *B = construct_matrix(10, 15);
-    matrix_t *C = construct_matrix(10, 15);
-    matrix_t *D = construct_matrix(10, 15);
+    matrix_t *A = construct_matrix(10000, 10000);
+    matrix_t *B = construct_matrix(10000, 15000);
+    matrix_t *C = construct_matrix(10000, 15000);
+    matrix_t *D = construct_matrix(10000, 15000);
 
     MATRIX_ELEMET(A, 1, 0) = 2.1;
     MATRIX_ELEMET(B, 0, 1) = 42.5;
 
-    print_matrix(A);
-    print_matrix(B);
-    
-    C = multiply_matrix(A, B);
-    D = naive_multiply_matrix(A, B);
+    //print_matrix(A);
+    //print_matrix(B);
     
     printf("---Optimised---\n");
-    print_matrix(C);
+    C = multiply_matrix(A, B);
+    printf("Done\n");
+    //print_matrix(C);
+
     printf("---Nieve---\n");
-    print_matrix(D);
+    D = naive_multiply_matrix(A, B);
+    printf("Done\n");
+    //print_matrix(D);
 
     return 0;
 }
