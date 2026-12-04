@@ -1,3 +1,0 @@
-[submodule "FEA_solver"]
-	path = FEA_solver
-	url = git@github.com:charltonhammond/FEA_solver.git
