@@ -12,8 +12,9 @@ typedef struct {
     float *data;
 } matrix_t;
 
-/* Macro to more intuitivly access a matrix entry */
+/* Useful Mmacros */
 #define MATRIX_ELEMET(A, row, col) A->data[(row) * A->n_col + col]
+#define MIN(x, y) x > y ? y : x
 
 matrix_t* construct_matrix(int n_row, int n_col) {
     matrix_t *A = malloc(sizeof(matrix_t));
@@ -74,9 +75,10 @@ matrix_t* scalar_multiply(float s, matrix_t *A) {
 #define RA 6
 #define RB 16
 #define KC 240
-// #define L1 
-// #define L2  TO DO: Oprimise L2 & L3 cache acessing 
-// #define L3  
+#define MC 120   /* multiple of RA */
+#define NC 1920  /* multiple of RB, sized to L3 */
+// TO DO: Oprimise L2 & L3 cache acessing 
+// Make mult solvers for GEPP, GEMP, GEPM, GEBP, GEPB, GEPDOT, GEBB 
 /* The inner kernel for matrix multiplication */
 static inline void mult_matrix_kernel(
     const matrix_t * restrict A, 
@@ -123,7 +125,7 @@ static inline void mult_matrix_kernel(
     __m256 C51 = _mm256_setzero_ps();
 
     for(size_t k = 0; k < kc; k++, b += ldb) {
-          /* Load the k'th row of B */        
+        /* Load the k'th row of B */        
         B0 = _mm256_loadu_ps(b);
         B1 = _mm256_loadu_ps(b + 8);
 
@@ -179,18 +181,29 @@ matrix_t* multiply_matrix(matrix_t *A, matrix_t *B) {
     const size_t m_tiled = A->n_row - A->n_row%RA;
     const size_t n_tiled = B->n_col - B->n_col%RB;
 
-    #pragma omp parallel for
-    for(size_t k = 0; k < A->n_col; k += KC) {
-        const size_t kc = KC > (A->n_col - k) ? (A->n_col - k) : KC;
+    /* Solve the easily tiled section of C*/
+    /*  */
+    for(size_t jc = 0; jc < n_tiled; jc += NC) {
+        const size_t nc = MIN(NC, n_tiled - jc); 
+        for(size_t k = 0; k < A->n_col; k += KC) {
+            const size_t kc = KC > (A->n_col - k) ? (A->n_col - k) : KC;
+            for(size_t ic = 0; ic < m_tiled; ic += MC) {
+                const size_t mc = MIN(MC, m_tiled - ic);
 
-        /* Solve the easily tiled section of C*/
-        for(size_t n = 0; n < n_tiled; n += RB) {
-            for(size_t m = 0; m < m_tiled; m += RA) {
-                mult_matrix_kernel(A, B, sol, k, n, m, kc);
+                #pragma omp parallel for
+                for(size_t nr = jc; nr < jc + nc; nr += RB) {
+                    for(size_t mr = ic; mr < ic + mc; mr += RA) {
+                        mult_matrix_kernel(A, B, sol, k, nr, mr, kc);
+                    }
+                }
             }
         }
+    }
 
-        /* Defaulting back to nieve for the edges, could make this better. */
+
+    /* Defaulting back to nieve for the edges, could make this better. */
+    for(size_t k = 0; k < A->n_col; k += KC) {
+        const size_t kc = KC > (A->n_col - k) ? (A->n_col - k) : KC;
         /* Right edge. */
         for(size_t n = n_tiled; n < B->n_col; n++) {
             for(size_t m = 0; m < A->n_row; m++) {
@@ -209,7 +222,6 @@ matrix_t* multiply_matrix(matrix_t *A, matrix_t *B) {
             }
         }
     }
-
     return sol;
 }
 
@@ -234,19 +246,31 @@ matrix_t* naive_multiply_matrix(matrix_t *A, matrix_t *B) {
 }
 
 matrix_t* transpose(matrix_t *A) {
-    matrix_t *sol = construct_matrix(A->n_col, A->n_col);
+    matrix_t *sol = construct_matrix(A->n_col, A->n_row);
 
     #pragma omp parallel for
-    for (int i = 0; i < A->n_row; i++) {
-        for (int j = 0; j < A->n_col; j++) {
-            MATRIX_ELEMET(sol, i, j) = MATRIX_ELEMET(A, j, i);
+    for (size_t i = 0; i < A->n_row; i++) {
+        for (size_t j = 0; j < A->n_col; j++) {
+            MATRIX_ELEMET(sol, j, i) = MATRIX_ELEMET(A, i, j);
         }
     }
 
     return sol;
 }
 
+matrix_t* LU_decomp(matrix_t *A) {
+    return NULL;
+}
+
 matrix_t* gaussian_elim() {
+    return NULL;
+}
+
+matrix_t* eig_val() {
+    return NULL;
+}
+
+matrix_t* eig_vec() {
     return NULL;
 }
 
