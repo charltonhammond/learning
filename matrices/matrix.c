@@ -16,7 +16,7 @@ typedef struct {
 #define MATRIX_ELEMET(A, row, col) A->data[(row) * A->n_col + col]
 #define MIN(x, y) x > y ? y : x
 
-matrix_t* construct_matrix(int n_row, int n_col) {
+matrix_t* construct_matrix(size_t n_row, size_t n_col) {
     matrix_t *A = malloc(sizeof(matrix_t));
     A->n_row = n_row;
     A->n_col = n_col;
@@ -34,8 +34,8 @@ void free_matrix(matrix_t *A) {
 
 void print_matrix(matrix_t *A) {
     printf("[ \n");
-    for (int i = 0; i < A->n_row; i++) {
-        for (int j = 0; j < A->n_col; j++) {
+    for (size_t i = 0; i < A->n_row; i++) {
+        for (size_t j = 0; j < A->n_col; j++) {
             printf("  %.1f ", MATRIX_ELEMET(A, i, j)); 
         }
         printf("\n");
@@ -51,8 +51,8 @@ matrix_t* add_matrix(matrix_t *A, matrix_t *B) {
     }
 
     matrix_t *sol = construct_matrix(A->n_row, A->n_col);
-    for (int i = 0; i < A->n_row; i++) {
-            for (int j = 0; j < A->n_col; j++) {
+    for (size_t i = 0; i < A->n_row; i++) {
+            for (size_t j = 0; j < A->n_col; j++) {
             MATRIX_ELEMET(sol, i, j) = MATRIX_ELEMET(A, i, j) + MATRIX_ELEMET(B, i, j);
         }
     }
@@ -62,8 +62,8 @@ matrix_t* add_matrix(matrix_t *A, matrix_t *B) {
 
 matrix_t* scalar_multiply(float s, matrix_t *A) {
     matrix_t *sol = construct_matrix(A->n_row, A->n_col);
-    for (int i = 0; i < A->n_row; i++) {
-            for (int j = 0; j < A->n_col; j++) {
+    for (size_t i = 0; i < A->n_row; i++) {
+            for (size_t j = 0; j < A->n_col; j++) {
             MATRIX_ELEMET(sol, i, j) = s * MATRIX_ELEMET(A, i, j);
         }
     }
@@ -74,10 +74,10 @@ matrix_t* scalar_multiply(float s, matrix_t *A) {
 /* An optimised apraoch */
 #define RA 6
 #define RB 16
-#define KC 240
-#define MC 120   /* multiple of RA */
-#define NC 1920  /* multiple of RB, sized to L3 */
-// TO DO: Oprimise L2 & L3 cache acessing 
+#define KC 240  // 256
+#define MC 120  // 240   multiple of RA
+#define NC 1920 // 1920  multiple of RB, sized to L3
+// TO DO:
 // Make mult solvers for GEPP, GEMP, GEPM, GEBP, GEPB, GEPDOT, GEBB 
 /* The inner kernel for matrix multiplication */
 static inline void mult_matrix_kernel(
@@ -189,10 +189,10 @@ matrix_t* multiply_matrix(matrix_t *A, matrix_t *B) {
         for(size_t k = 0; k < A->n_col; k += KC) {          
             const size_t kc = MIN(KC, A->n_col - k);
             /* L2 Cache blocking, MC x KC. */
+            #pragma omp parallel for
             for(size_t ic = 0; ic < m_tiled; ic += MC) {
                 const size_t mc = MIN(MC, m_tiled - ic);
-
-                #pragma omp parallel for
+                
                 for(size_t nr = jc; nr < jc + nc; nr += RB) {
                     for(size_t mr = ic; mr < ic + mc; mr += RA) {
                         mult_matrix_kernel(A, B, sol, k, nr, mr, kc, lda, ldb, ldc);
@@ -279,16 +279,16 @@ matrix_t* eig_vec() {
 // Used for testing.
 int main() {
     matrix_t *A = construct_matrix(10000, 10000);
-    matrix_t *B = construct_matrix(10000, 15000);
-    matrix_t *C = construct_matrix(10000, 15000);
-    matrix_t *D = construct_matrix(10000, 15000);
+    matrix_t *B = construct_matrix(10000, 10000);
+    matrix_t *C = construct_matrix(10000, 10000);
+    matrix_t *D = construct_matrix(10000, 10000);
 
     MATRIX_ELEMET(A, 1, 0) = 2.1;
     MATRIX_ELEMET(B, 0, 1) = 42.5;
 
     //print_matrix(A);
     //print_matrix(B);
-    
+
     printf("---Optimised---\n");
     C = multiply_matrix(A, B);
     printf("Done\n");
