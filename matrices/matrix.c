@@ -84,15 +84,14 @@ static inline void mult_matrix_kernel(
     const matrix_t * restrict A, 
     const matrix_t * restrict B,
     matrix_t * C, const size_t tk,
-    const size_t tn, const size_t tm, const size_t kc) { 
+    const size_t tn, const size_t tm, 
+    const size_t kc, const size_t lda,
+    const size_t ldb, const size_t ldc) { 
     __m256 B0;
     __m256 B1;
     __m256 V;
 
     /* Defining some direct references */
-    const size_t lda = A->n_col;
-    const size_t ldb = B->n_col;
-    const size_t ldc = C->n_col;
     const float *a0 = &MATRIX_ELEMET(A, tm, tk);
     const float *b  = &MATRIX_ELEMET(B, tk, tn);
     const float *a1 = a0 + lda;
@@ -176,6 +175,9 @@ matrix_t* multiply_matrix(matrix_t *A, matrix_t *B) {
         printf("Matrices are not compatable, multiplication refused.\n");
         return NULL;
     }
+    const size_t lda = A->n_col;
+    const size_t ldb = B->n_col;
+    const size_t ldc = C->n_col;
 
     matrix_t *sol = construct_matrix(A->n_row, B->n_col);
     const size_t m_tiled = A->n_row - A->n_row%RA;
@@ -186,14 +188,14 @@ matrix_t* multiply_matrix(matrix_t *A, matrix_t *B) {
     for(size_t jc = 0; jc < n_tiled; jc += NC) {
         const size_t nc = MIN(NC, n_tiled - jc); 
         for(size_t k = 0; k < A->n_col; k += KC) {
-            const size_t kc = KC > (A->n_col - k) ? (A->n_col - k) : KC;
+            const size_t kc = MIN(KC, A->n_col - k);
             for(size_t ic = 0; ic < m_tiled; ic += MC) {
                 const size_t mc = MIN(MC, m_tiled - ic);
 
                 #pragma omp parallel for
                 for(size_t nr = jc; nr < jc + nc; nr += RB) {
                     for(size_t mr = ic; mr < ic + mc; mr += RA) {
-                        mult_matrix_kernel(A, B, sol, k, nr, mr, kc);
+                        mult_matrix_kernel(A, B, sol, k, nr, mr, kc, lda, ldb, ldc);
                     }
                 }
             }
