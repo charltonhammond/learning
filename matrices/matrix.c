@@ -175,20 +175,20 @@ matrix_t* multiply_matrix(matrix_t *A, matrix_t *B) {
         printf("Matrices are not compatable, multiplication refused.\n");
         return NULL;
     }
-    const size_t lda = A->n_col;
-    const size_t ldb = B->n_col;
-    const size_t ldc = C->n_col;
-
     matrix_t *sol = construct_matrix(A->n_row, B->n_col);
     const size_t m_tiled = A->n_row - A->n_row%RA;
     const size_t n_tiled = B->n_col - B->n_col%RB;
+    const size_t lda = A->n_col;
+    const size_t ldb = B->n_col;
+    const size_t ldc = sol->n_col;
 
-    /* Solve the easily tiled section of C*/
-    /*  */
+    /* Solve the easily tiled section of C. */
+    /* L3 Cache blocking, KC x NC. */
     for(size_t jc = 0; jc < n_tiled; jc += NC) {
-        const size_t nc = MIN(NC, n_tiled - jc); 
-        for(size_t k = 0; k < A->n_col; k += KC) {
+        const size_t nc = MIN(NC, n_tiled - jc);
+        for(size_t k = 0; k < A->n_col; k += KC) {          
             const size_t kc = MIN(KC, A->n_col - k);
+            /* L2 Cache blocking, MC x KC. */
             for(size_t ic = 0; ic < m_tiled; ic += MC) {
                 const size_t mc = MIN(MC, m_tiled - ic);
 
