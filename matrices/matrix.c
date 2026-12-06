@@ -12,7 +12,7 @@ typedef struct {
     float *data;
 } matrix_t;
 
-/* Useful Mmacros */
+/* Useful Macros */
 #define MATRIX_ELEMET(A, row, col) A->data[(row) * A->n_col + col]
 #define MIN(x, y) x > y ? y : x
 
