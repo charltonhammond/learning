@@ -15,8 +15,14 @@ typedef struct {
 /* Useful Macros */
 #define MATRIX_ELEMET(A, row, col) A->data[(row) * A->n_col + col]
 #define MIN(x, y) x > y ? y : x
+#define MAX_SIZE 200000000
 
 matrix_t* construct_matrix(size_t n_row, size_t n_col) {
+    if(n_row*n_col > MAX_SIZE) {
+        printf("Yeah nah, that to much matrix.\n");
+        return NULL;
+    }
+
     matrix_t *A = malloc(sizeof(matrix_t));
     A->n_row = n_row;
     A->n_col = n_col;
@@ -79,6 +85,7 @@ matrix_t* scalar_multiply(float s, matrix_t *A) {
 #define NC 1920 // 1920  multiple of RB, sized to L3
 // TO DO:
 // Make mult solvers for GEPP, GEMP, GEPM, GEBP, GEPB, GEPDOT, GEBB 
+// Update to use _MM512 if the computer is compatible
 /* The inner kernel for matrix multiplication */
 static inline void mult_matrix_kernel(
     const matrix_t * restrict A, 
@@ -186,8 +193,9 @@ matrix_t* multiply_matrix(matrix_t *A, matrix_t *B) {
     /* L3 Cache blocking, KC x NC. */
     for(size_t jc = 0; jc < n_tiled; jc += NC) {
         const size_t nc = MIN(NC, n_tiled - jc);
-        for(size_t k = 0; k < A->n_col; k += KC) {          
+        for(size_t k = 0; k < A->n_col; k += KC) {         
             const size_t kc = MIN(KC, A->n_col - k);
+
             /* L2 Cache blocking, MC x KC. */
             #pragma omp parallel for
             for(size_t ic = 0; ic < m_tiled; ic += MC) {
@@ -201,7 +209,6 @@ matrix_t* multiply_matrix(matrix_t *A, matrix_t *B) {
             }
         }
     }
-
 
     /* Defaulting back to nieve for the edges, could make this better. */
     for(size_t k = 0; k < A->n_col; k += KC) {
