@@ -1,5 +1,5 @@
 /*
- * Compile with: gcc -O3 -mavx2 -mfma matrix.c -o matrix
+ * Compile with: gcc -O3 -mavx2 -mfma -fopenmp matrix.c -o matrix
  */
 #include <stdio.h>
 #include <stdlib.h>
