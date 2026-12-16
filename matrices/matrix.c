@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include <immintrin.h>
 
-/* matrix structure*/
+/* matrix structure */
 typedef struct {
     size_t n_col;
     size_t n_row;
@@ -89,18 +89,18 @@ matrix_t* scalar_multiply(float s, matrix_t *A) {
 /* The inner kernel for matrix multiplication */
 static inline void mult_matrix_kernel(
     const matrix_t * restrict A, 
-    const matrix_t * restrict B,
-    matrix_t * C, const size_t tk,
+    const matrix_t * restrict B,  // Want these two to take the float *
+    matrix_t * C, const size_t tk, 
     const size_t tn, const size_t tm, 
-    const size_t kc, const size_t lda,
-    const size_t ldb, const size_t ldc) { 
+    const size_t kc, const size_t lda, // lda and ldb should be based on the packed matrices
+    const size_t ldb, const size_t ldc) {
     __m256 B0;
     __m256 B1;
     __m256 V;
 
     /* Defining some direct references */
-    const float *a0 = &MATRIX_ELEMET(A, tm, tk);
-    const float *b  = &MATRIX_ELEMET(B, tk, tn);
+    const float *a0 = &MATRIX_ELEMET(A, tm, tk); 
+    const float *b  = &MATRIX_ELEMET(B, tk, tn); // These two should come from the float * now
     const float *a1 = a0 + lda;
     const float *a2 = a1 + lda;
     const float *a3 = a2 + lda;
@@ -153,7 +153,7 @@ static inline void mult_matrix_kernel(
         C31 = _mm256_fmadd_ps(V, B1, C31);
         
         V = _mm256_broadcast_ss(a4 + k);
-        C40 = _mm256_fmadd_ps(V, B0, C40);
+        C40 = _mm256_fmadd_ps(V, B0, C40);  
         C41 = _mm256_fmadd_ps(V, B1, C41);
         
         V = _mm256_broadcast_ss(a5 + k);
@@ -176,13 +176,45 @@ static inline void mult_matrix_kernel(
     _mm256_storeu_ps(c5 + 8, _mm256_add_ps(_mm256_loadu_ps(c5+8), C51));
 }
 
-matrix_t* multiply_matrix(matrix_t *A, matrix_t *B) {
+////////////////////////////////////////////////////////////////////////////////////////////////
+/* This section is kinda broken and not implemented. */
+/* Packs the kc x nc section of B */
+static float* pack_B(matrix_t *B, size_t kc, size_t nc, size_t jc, size_t k) {
+    const float *B_data = &MATRIX_ELEMET(B, k, jc);
+    float *B_packed = calloc(KC*RB, sizeof(float));
+
+    for(size_t r = 0; r < kc; r++) {
+        for(size_t c = 0; c < nc; c++) {
+            B_packed[r*nc + c] = B_data[r*B->n_col + c];
+        }
+    }
+    return B_packed;
+}
+
+/* Packs the mc x kc section of A */
+static float* pack_A(matrix_t *A, size_t mc, size_t kc, size_t k, size_t ic) {
+    const float *A_data = &MATRIX_ELEMET(A, ic, k);
+    float *A_packed = calloc(RA*KC, sizeof(float));
+
+    for(size_t r = 0; r < mc; r++) {
+        for(size_t c = 0; c < kc; c++) {
+            A_packed[r*kc + c] = A_data[r*A->n_col + c];
+        }
+    }
+}
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+matrix_t* multiply_matrix(matrix_t *A, matrix_t *B, matrix_t * C) {
     /* First check the matrices are compatable, if not, refuse to do it */
     if ((A->n_col != B->n_row)) {
         printf("Matrices are not compatable, multiplication refused.\n");
         return NULL;
     }
-    matrix_t *sol = construct_matrix(A->n_row, B->n_col);
+
+    matrix_t *sol = C;
+    if(C == NULL) {
+        matrix_t *sol = construct_matrix(A->n_row, B->n_col);
+    }
     const size_t m_tiled = A->n_row - A->n_row%RA;
     const size_t n_tiled = B->n_col - B->n_col%RB;
     const size_t lda = A->n_col;
@@ -200,7 +232,7 @@ matrix_t* multiply_matrix(matrix_t *A, matrix_t *B) {
             #pragma omp parallel for
             for(size_t ic = 0; ic < m_tiled; ic += MC) {
                 const size_t mc = MIN(MC, m_tiled - ic);
-                
+
                 for(size_t nr = jc; nr < jc + nc; nr += RB) {
                     for(size_t mr = ic; mr < ic + mc; mr += RA) {
                         mult_matrix_kernel(A, B, sol, k, nr, mr, kc, lda, ldb, ldc);
@@ -297,7 +329,7 @@ int main() {
     //print_matrix(B);
 
     printf("---Optimised---\n");
-    C = multiply_matrix(A, B);
+    C = multiply_matrix(A, B, NULL);
     printf("Done\n");
     //print_matrix(C);
 
