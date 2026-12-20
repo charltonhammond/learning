@@ -1,11 +1,29 @@
 #include <iostream>
 #include <vector>
 
+using vecn_t = std::vector<double>;
+
+typedef struct vec3_t {
+    double x;
+    double y;
+    double z;
+} vec3_t;
+
+typedef struct rocket_state_t {
+    vec3_t pos = {0.0, 0.0, 0.0};
+    vec3_t vel = {0.0, 0.0, 0.0};
+} rocket_state_t;
+
+typedef struct rocket_params_t {
+    double dry_mass = 1.0;
+} rocket_params_t;  
+
+
 /* sol = a + const * b */
-void add_scaled(const std::vector<double>& a,
-    const std::vector<double>& b,
+void add_scaled(const vecn_t& a,
+    const vecn_t& b,
     const double & scalar,
-    std::vector<double>& sol) {
+    vecn_t& sol) {
     
     for(int i = 0; i < a.size(); i++) {
         sol[i] = a[i] + scalar*b[i];
@@ -15,18 +33,18 @@ void add_scaled(const std::vector<double>& a,
 
 class DynamicSystem {
 protected:
-    std::vector<double> x_;
-    std::vector<double> u_;
-    std::vector<double> y_;
+    vecn_t x_;
+    vecn_t u_;
+    vecn_t y_;
     double t_ = 0.0;
 
-    std::vector<double> k1_, k2_, k3_, k4_, temp_;
+    vecn_t k1_, k2_, k3_, k4_, temp_;
 
     virtual void derivatives(double t, 
-        const std::vector<double>& x, 
-        const std::vector<double>& u, 
-        const std::vector<double>& y, 
-        std::vector<double>& dxdt) const = 0;
+        const vecn_t& x, 
+        const vecn_t& u, 
+        const vecn_t& y, 
+        vecn_t& dxdt) const = 0;
 
 public:
     DynamicSystem(int n_states, int n_inputs, int n_outputs)
@@ -36,7 +54,7 @@ public:
 
     virtual ~DynamicSystem() = default;
 
-    void set_states(const std::vector<double>& s) {
+    void set_states(const vecn_t& s) {
         x_ = s;
     }
 
@@ -52,23 +70,20 @@ public:
 
         add_scaled(x_, k3_, 0.5*dt, temp_);
         derivatives(t_ + 0.5*dt, temp_, u_, y_, k4_);
+
+        /* Update to the next state. */
+        for(int i = 0; i < x_.size(); i++) {
+            x_[i] = x_[i] + (dt/6.0) * (k1_[i] + 2.0*k2_[i] + 2.0*k3_[i] + k4_[i]);
+        }
+    }
+
+    void print_current_state() {
+        std::cout << "---" << std::endl;
+        for(int i = 0; i < x_.size(); i++) {
+            std::cout << "x[" << i << "]  :  " << x_[i] << std::endl;
+        }
     }
 };
-
-typedef struct vec3_t {
-    double x;
-    double y;
-    double z;
-} vec3_t;
-
-typedef struct rocket_state_t {
-    vec3_t pos = {0.0, 0.0, 0.0};
-    vec3_t vel = {0.0, 0.0, 0.0};
-} rocket_state_t;
-
-typedef struct rocket_params_t {
-    double mass = 1.0;
-} rocket_params_t;  
 
 class Rocket : public DynamicSystem {
 private:
@@ -76,19 +91,18 @@ private:
 
 protected:
     void derivatives(double t, 
-        const std::vector<double>& x, 
-        const std::vector<double>& u, 
-        const std::vector<double>& y, 
-        std::vector<double>& dxdt) const override  {
-        /* (m*x')' = sum(F)
-         * x'' = g 
-         * x[0] = x
-         * x[1] = x'
-         */
-        dxdt[0] = x[3];
-        dxdt[1] = x[4];
-        dxdt[2] = x[5];
-        dxdt[3] = 9.81; // Magic number just for testing.    
+        const vecn_t& x, 
+        const vecn_t& u, 
+        const vecn_t& y, 
+        vecn_t& dxdt) const override  {
+        /* Unpacking. */
+        vec3_t pos = {x[0], x[1], x[2]};
+        vec3_t vel = {x[3], x[4], x[5]};
+        
+        dxdt[0] = vel.x;
+        dxdt[1] = vel.y;
+        dxdt[2] = vel.z;
+        dxdt[3] = -9.81 + 1.5 * vel.x;
         dxdt[4] = 0.0;
         dxdt[5] = 0.0;
     }
@@ -109,10 +123,13 @@ public:
 };
 
 int main() {
-    Rocket ody({.mass = 48});
+    Rocket ody({.dry_mass = 48});
     ody.set_state({.pos = {1.0, 50.0, 4.3}, .vel = {0.0, 0.0, 0.0}});
 
-    ody.step(0.5);
+    for(double t = 0; t < 100; t=t+0.5) {
+        ody.step(0.5);
+        ody.print_current_state();
+    }
 
     std::cout << "I think it is working??" << std::endl;
     return 0;
