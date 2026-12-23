@@ -1,15 +1,11 @@
-# CMake build directories and FetchContent downloads
 build/
 **/build/
 _deps/
-
-# Compiled binaries and object files
 *.o
 *.obj
 *.exe
 *.out
 engine
-
-# Editor / IDE local settings
 .vscode/
 .cache/
+imgui.ini
