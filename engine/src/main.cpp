@@ -1,6 +1,11 @@
 #include <iostream>
 #include <vector>
 #include <cmath>
+#include "imgui.h"
+#include "implot.h"
+#include "imgui_impl_glfw.h"
+#include "imgui_impl_opengl3.h"
+#include <GLFW/glfw3.h>
 
 using vecn_t = std::vector<double>;
 
@@ -200,13 +205,98 @@ public:
     }
 };
 
+
+void gui() {
+    if (!glfwInit()) {
+        std::cout << "Failed to initialise GLFW" << std::endl;
+        return;
+    }
+
+    GLFWwindow* window = glfwCreateWindow(800, 600, "Dear ImGui Test", nullptr, nullptr);
+    if (!window) {
+        std::cout << "Failed to create GLFW window (check XLaunch / DISPLAY)" << std::endl;
+        glfwTerminate();
+        return;
+    }
+
+    glfwMakeContextCurrent(window);
+    glfwSwapInterval(1);
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    ImPlot::CreateContext();
+    ImGui::StyleColorsDark();
+
+    ImGui_ImplGlfw_InitForOpenGL(window, true);
+    ImGui_ImplOpenGL3_Init("#version 120");
+
+    /* Random test data. */
+    std::vector<float> x_data(100), y_data(100);
+    for (int i = 0; i < 100; ++i) {
+        x_data[i] = i * 0.1f;
+        y_data[i] = std::sin(x_data[i]);
+    }
+
+    while (!glfwWindowShouldClose(window)) {
+        glfwPollEvents();
+
+        ImGui_ImplOpenGL3_NewFrame();
+        ImGui_ImplGlfw_NewFrame();
+        ImGui::NewFrame();
+
+        /*Aparantly makes it not look like a window in a window... */
+        const ImGuiViewport* viewport = ImGui::GetMainViewport();
+        ImGui::SetNextWindowPos(viewport->WorkPos);
+        ImGui::SetNextWindowSize(viewport->WorkSize);
+
+        ImGuiWindowFlags window_flags = ImGuiWindowFlags_NoTitleBar |
+                                        ImGuiWindowFlags_NoResize |
+                                        ImGuiWindowFlags_NoMove |
+                                        ImGuiWindowFlags_NoCollapse |
+                                        ImGuiWindowFlags_NoBringToFrontOnFocus;
+
+        /* GUI Code. */
+        ImGui::Begin("Test Window");
+
+        ImGui::Text("Pls work...");
+        if (ImPlot::BeginPlot("Test Plot", ImVec2(-1, 250))) {
+            ImPlot::SetupAxes("X", "Y");
+            ImPlot::PlotLine("sin(t)", x_data.data(), y_data.data(), x_data.size());
+            ImPlot::EndPlot();
+        }
+
+        ImGui::End();
+
+        /* Rendering. */
+        ImGui::Render();
+        int display_w, display_h;
+        glfwGetFramebufferSize(window, &display_w, &display_h);
+        glViewport(0, 0, display_w, display_h);
+        glClearColor(0.12f, 0.12f, 0.14f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+
+        glfwSwapBuffers(window);
+    }
+
+    /* Get rid of it all. */
+    ImGui_ImplOpenGL3_Shutdown();
+    ImGui_ImplGlfw_Shutdown();
+    ImGui::DestroyContext();
+    ImPlot::DestroyContext();
+    glfwDestroyWindow(window);
+    glfwTerminate();    
+    return;
+}
+
 int main() {
+    gui();
+
     Rocket ody({.dry_mass = 48});
     ody.set_state({.pos = {1.0, 50.0, 4.3}, .vel = {0.0, 0.0, 0.0}});
 
     for(double t = 0; t < 100; t=t+0.5) {
         ody.step(0.5);
-        ody.print_current_state();
+        // ody.print_current_state();
     }
 
     std::cout << "I think it is working??" << std::endl;
