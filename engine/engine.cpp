@@ -1,5 +1,6 @@
 #include <iostream>
 #include <vector>
+#include <cmath>
 
 using vecn_t = std::vector<double>;
 
@@ -9,9 +10,18 @@ typedef struct vec3_t {
     double z;
 } vec3_t;
 
+typedef struct quat_t {
+    double w;
+    double x;
+    double y;
+    double z;
+} quat_t;
+
 typedef struct rocket_state_t {
-    vec3_t pos = {0.0, 0.0, 0.0};
-    vec3_t vel = {0.0, 0.0, 0.0};
+    vec3_t pos   = {0.0, 0.0, 0.0};
+    vec3_t vel   = {0.0, 0.0, 0.0};
+    quat_t q     = {0.0, 0.0, 0.0, 0.0}; /* Rocket to inertial. */
+    vec3_t omega = {0.0, 0.0, 0.0};  
 } rocket_state_t;
 
 typedef struct rocket_params_t {
@@ -29,6 +39,37 @@ void add_scaled(const vecn_t& a,
         sol[i] = a[i] + scalar*b[i];
     }
     
+}
+
+void normalise_quat(quat_t& q) {
+    double m = std::sqrt(q.w*q.w + q.x*q.x + q.y*q.y + q.z*q.z);
+    if(m <= 1e-12) {
+        std::cout << "Quaternion magnitude collapsed to zero when trying to normalise." << std::endl;
+        std::abort();
+    }
+
+    q.w = q.w / m;
+    q.x = q.x / m;
+    q.y = q.y / m;
+    q.z = q.z / m;    
+}
+
+quat_t hamilton_product(const quat_t& p, const quat_t& q) {
+    return {
+        p.w*q.w - p.x*q.x - p.y*q.y - p.z*q.z,
+        p.w*q.x + p.x*q.w + p.y*q.z - p.z*q.y,
+        p.w*q.y - p.x*q.z + p.y*q.w + p.z*q.x,
+        p.w*q.z + p.x*q.y - p.y*q.x + p.z*q.w
+    };
+}
+
+quat_t quat_conjugate(const quat_t& q) {
+    return {
+        q.w,
+        -q.x,
+        -q.y,
+        -q.z
+    };
 }
 
 class DynamicSystem {
@@ -58,7 +99,6 @@ public:
         x_ = s;
     }
 
-    /* Need to add rk4 integrator and a way to pass the dynamics */
     void step(double dt) {
         derivatives(t_, x_, u_, y_, k1_);
 
@@ -96,20 +136,51 @@ protected:
         const vecn_t& y, 
         vecn_t& dxdt) const override  {
         /* Unpacking. */
-        vec3_t pos = {x[0], x[1], x[2]};
-        vec3_t vel = {x[3], x[4], x[5]};
-        
-        dxdt[0] = vel.x;
-        dxdt[1] = vel.y;
-        dxdt[2] = vel.z;
-        dxdt[3] = -9.81 + 1.5 * vel.x;
-        dxdt[4] = 0.0;
-        dxdt[5] = 0.0;
+        vec3_t pos   = {x[0], x[1], x[2]};
+        vec3_t vel   = {x[3], x[4], x[5]};
+        quat_t q     = {x[6], x[7], x[8], x[9]};
+        vec3_t omega = {x[10], x[11], x[12]};
+
+        quat_t thrust_b_quat = {0.0, 0.0, u[0], 0.0};
+
+        quat_t q_conj = quat_conjugate(q);
+        quat_t thrust_i_quat = hamilton_product(hamilton_product(q, thrust_b_quat), q_conj);
+        vec3_t thrust_i = {thrust_i_quat.x, thrust_i_quat.y, thrust_i_quat.z};
+
+        /*
+        * (m*v)' = sum(F) 
+        *   m*v' = F_thrust - F_weight - F_drag
+        *     v' = 1/m (F_thrust - {0, m*g, 0} - 0.5*rho*Cd*v^2*A)
+        * 
+        * Super basic fist pass for the sim, makes a heap of assumptions.
+        */
+        vec3_t pos_dt = vel;
+        vec3_t vel_dt = {0.0, 0.0, 0.0};    // Need to do.
+
+        /* Kinda a hacky way to do this, oh well. */
+        quat_t q_dt = hamilton_product(q, {0.5, 0.5*omega.x, 0.5*omega.y, 0.5*omega.z});
+
+        vec3_t omega_dt = {0.0, 0.0, 0.0};  // Need to do.
+
+        /* Packing. */
+        dxdt[0]  = pos_dt.x; 
+        dxdt[1]  = pos_dt.y;
+        dxdt[2]  = pos_dt.z;
+        dxdt[3]  = vel_dt.x;
+        dxdt[4]  = vel_dt.y;
+        dxdt[5]  = vel_dt.z;
+        dxdt[6]  = q_dt.w;
+        dxdt[7]  = q_dt.x;
+        dxdt[8]  = q_dt.y;
+        dxdt[9]  = q_dt.z;
+        dxdt[10] = omega_dt.x;
+        dxdt[11] = omega_dt.y;
+        dxdt[12] = omega_dt.z;
     }
 
 public:
     Rocket(const rocket_params_t& params) 
-    : DynamicSystem(6, 1, 0), params_(params) {} // Some fun magic numbers
+    : DynamicSystem(13, 1, 0), params_(params) {} // Some fun magic numbers
 
     void set_state(const rocket_state_t& s) {
         DynamicSystem::set_states({
@@ -118,7 +189,14 @@ public:
             s.pos.z, 
             s.vel.x, 
             s.vel.y, 
-            s.vel.z});
+            s.vel.z,
+            s.q.w,
+            s.q.x,
+            s.q.y,
+            s.q.z,
+            s.omega.x,
+            s.omega.y,
+            s.omega.z});
     }
 };
 
