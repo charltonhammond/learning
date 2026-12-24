@@ -2,10 +2,17 @@
 #include <vector>
 #include <cmath>
 #include "imgui.h"
-#include "implot.h"
+#include "implot.h"              
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl3.h"
 #include <GLFW/glfw3.h>
+
+/* Environental parameters */
+#define ISA_T0_TROPO      288.15    /* K */
+#define ISA_L_TROPO      -0.0065    /* K/m */
+#define ISA_P0_ATM        101325    /* Pa */
+#define STANDARD_G        9.80665   /* m/s^2 */   
+#define R_DRY_AIR         287.058   /* kg*K */
 
 using vecn_t = std::vector<double>;
 
@@ -77,6 +84,18 @@ quat_t quat_conjugate(const quat_t& q) {
     };
 }
 
+/* International Standard Atmosphere. 
+ * alt is above sea level and assumes we stay
+ * in the troposphere (<11000 m).
+*/
+double air_density(const double& alt) {
+    double T = ISA_T0_TROPO - ISA_L_TROPO*alt;
+    double x = std::pow(1 - ISA_L_TROPO*alt / (ISA_T0_TROPO), STANDARD_G / (R_DRY_AIR*ISA_L_TROPO));
+    double p = ISA_P0_ATM*x;
+    double rho = p / (R_DRY_AIR * T);
+    return rho;
+}
+
 class DynamicSystem {
 protected:
     vecn_t x_;
@@ -102,6 +121,10 @@ public:
 
     void set_states(const vecn_t& s) {
         x_ = s;
+    }
+
+    void set_inputs(const vecn_t& u) {
+        u_ = u;
     }
 
     void step(double dt) {
@@ -160,12 +183,19 @@ protected:
         * Super basic fist pass for the sim, makes a heap of assumptions.
         */
         vec3_t pos_dt = vel;
-        vec3_t vel_dt = {0.0, 0.0, 0.0};    // Need to do.
+        vec3_t vel_dt = {0.0, 0.0, 0.0}; 
+
+        double Cd = 1.2;                    // Actually need to define properly
+        double A = 1;
+        vel_dt.x = thrust_i.x / params_.dry_mass - 0.5*air_density(pos.y)*Cd*vel.x*vel.x*A;
+        vel_dt.y = thrust_i.y / params_.dry_mass - 0.5*air_density(pos.y)*Cd*vel.y*vel.y*A - params_.dry_mass*9.81;
+        vel_dt.z = thrust_i.z / params_.dry_mass - 0.5*air_density(pos.y)*Cd*vel.z*vel.z*A;
 
         /* Kinda a hacky way to do this, oh well. */
         quat_t q_dt = hamilton_product(q, {0.5, 0.5*omega.x, 0.5*omega.y, 0.5*omega.z});
 
         vec3_t omega_dt = {0.0, 0.0, 0.0};  // Need to do.
+        
 
         /* Packing. */
         dxdt[0]  = pos_dt.x; 
@@ -289,8 +319,6 @@ void gui() {
 }
 
 int main() {
-    gui();
-
     Rocket ody({.dry_mass = 48});
     ody.set_state({.pos = {1.0, 50.0, 4.3}, .vel = {0.0, 0.0, 0.0}});
 
