@@ -13,6 +13,18 @@
 #define ROCKET_A          0.008
 #define THRUST            5000*0.75
 
+/* Temporary, need to actually do properly. */
+const double I_B[3][3] = {
+    {1.0, 0.0, 0.0},
+    {0.0, 1.0, 0.0},
+    {0.0, 0.0, 1.0}
+};
+const double I_B_INV[3][3] = {
+    {1.0, 0.0, 0.0},
+    {0.0, 1.0, 0.0},
+    {0.0, 0.0, 1.0}
+};
+
 /* Environental parameters */
 #define ISA_T0_TROPO      288.15    /* K */
 #define ISA_L_TROPO       0.0065    /* K/m */
@@ -35,6 +47,14 @@ typedef struct quat_t {
     double z;
 } quat_t;
 
+typedef struct mat3x3_t {
+    double entry[3][3] {
+        {0.0, 0.0, 0.0},
+        {0.0, 0.0, 0.0},
+        {0.0, 0.0, 0.0}
+    };
+} mat3x3_t;
+
 typedef struct rocket_state_t {
     vec3_t pos   = {0.0, 0.0, 0.0};
     vec3_t vel   = {0.0, 0.0, 0.0};
@@ -43,9 +63,11 @@ typedef struct rocket_state_t {
 } rocket_state_t;
 
 typedef struct rocket_params_t {
+    double length   = 1.0;
     double dry_mass = 1.0;
+    double COP      = 1.0;
+    double dry_COM  = 1.2;
 } rocket_params_t;  
-
 
 /* sol = a + const * b */
 void add_scaled(const vecn_t& a,
@@ -57,6 +79,34 @@ void add_scaled(const vecn_t& a,
         sol[i] = a[i] + scalar*b[i];
     }
     
+}
+
+double vec3_dot(const vec3_t& a, const vec3_t& b) {
+    return a.x*b.x + a.y*b.y + a.z*b.z;
+}
+
+vec3_t vec3_cross(const vec3_t& a, const vec3_t&b) {
+    return {
+        a.y*b.z - a.z*b.y,
+        a.z*b.x - a.x*b.z,
+        a.x*b.y - a.y*b.x
+    };
+}
+
+vec3_t vec3_add(const vec3_t& a, const vec3_t& b) {
+    return {
+        a.x + b.x,
+        a.y + b.y,
+        a.z + b.z
+    };
+}
+
+vec3_t eval3(const mat3x3_t& A, const vec3_t& X) {
+    return {
+        vec3_dot({A.entry[0][1], A.entry[0][1], A.entry[0][2]}, X),
+        vec3_dot({A.entry[1][1], A.entry[1][1], A.entry[1][2]}, X),
+        vec3_dot({A.entry[2][1], A.entry[2][1], A.entry[2][2]}, X)
+    };
 }
 
 void normalise_quat(quat_t& q) {
@@ -88,6 +138,13 @@ quat_t quat_conjugate(const quat_t& q) {
         -q.y,
         -q.z
     };
+}
+
+vec3_t rotate(const vec3_t& v, const quat_t& q) {
+    quat_t v_q = {0.0, v.x, v.y, v.z};
+    quat_t q_conj = quat_conjugate(q);
+    quat_t r_q = hamilton_product(hamilton_product(q, v_q), q_conj);
+    return {r_q.x, r_q.y, r_q.z};
 }
 
 /* International Standard Atmosphere. 

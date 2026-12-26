@@ -303,10 +303,6 @@ matrix_t* LU_decomp(matrix_t *A) {
     return NULL;
 }
 
-matrix_t* gaussian_elim() {
-    return NULL;
-}
-
 matrix_t* eig_val() {
     return NULL;
 }
