@@ -7,9 +7,15 @@
 #include "imgui_impl_opengl3.h"
 #include <GLFW/glfw3.h>
 
+/* Rocket Params, need to make these not hard coded */
+#define ROCKET_CD         0.4
+#define ROCKET_DRY_MASS   42
+#define ROCKET_A          0.008
+#define THRUST            5000*0.75
+
 /* Environental parameters */
 #define ISA_T0_TROPO      288.15    /* K */
-#define ISA_L_TROPO      -0.0065    /* K/m */
+#define ISA_L_TROPO       0.0065    /* K/m */
 #define ISA_P0_ATM        101325    /* Pa */
 #define STANDARD_G        9.80665   /* m/s^2 */   
 #define R_DRY_AIR         287.058   /* kg*K */
@@ -32,7 +38,7 @@ typedef struct quat_t {
 typedef struct rocket_state_t {
     vec3_t pos   = {0.0, 0.0, 0.0};
     vec3_t vel   = {0.0, 0.0, 0.0};
-    quat_t q     = {0.0, 0.0, 0.0, 0.0}; /* Rocket to inertial. */
+    quat_t q     = {1.0, 0.0, 0.0, 0.0}; /* Rocket to inertial */
     vec3_t omega = {0.0, 0.0, 0.0};  
 } rocket_state_t;
 
@@ -136,8 +142,8 @@ public:
         add_scaled(x_, k2_, 0.5*dt, temp_);
         derivatives(t_ + 0.5*dt, temp_, u_, y_, k3_);
 
-        add_scaled(x_, k3_, 0.5*dt, temp_);
-        derivatives(t_ + 0.5*dt, temp_, u_, y_, k4_);
+        add_scaled(x_, k3_, dt, temp_);
+        derivatives(t_ + dt, temp_, u_, y_, k4_);
 
         /* Update to the next state. */
         for(int i = 0; i < x_.size(); i++) {
@@ -150,6 +156,10 @@ public:
         for(int i = 0; i < x_.size(); i++) {
             std::cout << "x[" << i << "]  :  " << x_[i] << std::endl;
         }
+    }
+
+    vecn_t report_states() {
+        return x_;
     }
 };
 
@@ -168,9 +178,9 @@ protected:
         vec3_t vel   = {x[3], x[4], x[5]};
         quat_t q     = {x[6], x[7], x[8], x[9]};
         vec3_t omega = {x[10], x[11], x[12]};
+        normalise_quat(q);
 
         quat_t thrust_b_quat = {0.0, 0.0, u[0], 0.0};
-
         quat_t q_conj = quat_conjugate(q);
         quat_t thrust_i_quat = hamilton_product(hamilton_product(q, thrust_b_quat), q_conj);
         vec3_t thrust_i = {thrust_i_quat.x, thrust_i_quat.y, thrust_i_quat.z};
@@ -184,15 +194,14 @@ protected:
         */
         vec3_t pos_dt = vel;
         vec3_t vel_dt = {0.0, 0.0, 0.0}; 
-
-        double Cd = 1.2;                    // Actually need to define properly
-        double A = 1;
-        vel_dt.x = thrust_i.x / params_.dry_mass - 0.5*air_density(pos.y)*Cd*vel.x*vel.x*A;
-        vel_dt.y = thrust_i.y / params_.dry_mass - 0.5*air_density(pos.y)*Cd*vel.y*vel.y*A - params_.dry_mass*9.81;
-        vel_dt.z = thrust_i.z / params_.dry_mass - 0.5*air_density(pos.y)*Cd*vel.z*vel.z*A;
+        
+        double drag_const = 0.5*air_density(pos.y)*ROCKET_CD*ROCKET_A;
+        vel_dt.x = (thrust_i.x - vel.x*vel.x*drag_const) / params_.dry_mass;
+        vel_dt.y = (thrust_i.y - vel.y*vel.y*drag_const) / params_.dry_mass - STANDARD_G;
+        vel_dt.z = (thrust_i.z - vel.z*vel.z*drag_const) / params_.dry_mass;
 
         /* Kinda a hacky way to do this, oh well. */
-        quat_t q_dt = hamilton_product(q, {0.5, 0.5*omega.x, 0.5*omega.y, 0.5*omega.z});
+        quat_t q_dt = hamilton_product(q, {0, 0.5*omega.x, 0.5*omega.y, 0.5*omega.z});
 
         vec3_t omega_dt = {0.0, 0.0, 0.0};  // Need to do.
         
@@ -232,6 +241,20 @@ public:
             s.omega.x,
             s.omega.y,
             s.omega.z});
+    }
+
+    void set_input(const double& thrust) {
+        DynamicSystem::set_inputs({thrust});
+    }
+
+    rocket_state_t report() {
+        vecn_t s = DynamicSystem::report_states();
+        return {
+            .pos   = {s[0], s[1], s[2]},
+            .vel   = {s[3], s[4], s[5]},
+            .q     = {s[6], s[7], s[8], s[9]},
+            .omega = {s[10], s[11], s[12]}
+        };
     }
 };
 
@@ -319,14 +342,27 @@ void gui() {
 }
 
 int main() {
-    Rocket ody({.dry_mass = 48});
-    ody.set_state({.pos = {1.0, 50.0, 4.3}, .vel = {0.0, 0.0, 0.0}});
+    Rocket ody({.dry_mass = ROCKET_DRY_MASS});
 
-    for(double t = 0; t < 100; t=t+0.5) {
+    /* Initial conditions */
+    ody.set_state({.pos = {1.0, 800.0, 4.3}, .vel = {0.0, 0.0, 0.0}});
+    ody.set_input({THRUST});
+    ody.print_current_state();
+
+    for(double t = 0; t < 20; t=t+0.5) {
+        if(t > 4 && t < 6) { // Hacky, motor 'off' at 4 s
+            ody.set_input({0.0});
+        }
+
         ody.step(0.5);
-        // ody.print_current_state();
-    }
 
-    std::cout << "I think it is working??" << std::endl;
+        if(ody.report().pos.y <= 0.0) {
+            std::cout << "Hit the ground." << std::endl;
+            break;
+        }
+        
+        std::cout << "t = " << t << std::endl;
+        ody.print_current_state();
+    }
     return 0;
 }
